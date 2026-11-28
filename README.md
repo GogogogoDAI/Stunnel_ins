@@ -14,8 +14,8 @@
   - **服务端模式（Server）**：监听外部 TLS 连接（默认 `0.0.0.0:443`）并解密转发到本地明文端口（默认 `127.0.0.1:80`）。支持自动生成自签名 ECDSA (P-256) 证书（旧版 OpenSSL 回退 RSA 2048，含 SAN 扩展），也支持指定已有证书与私钥（如 Let's Encrypt）。检测到 `ufw` 处于激活状态时，可交互式放行监听端口。
   - **客户端模式（Client）**：监听本地明文连接（默认 `127.0.0.1:8080`）并通过 TLS 转发至远程 Stunnel 服务端，可选启用系统 CA 证书链校验（`verifyChain`、`CApath`、`checkHost`）。
 - **多服务配置与管理菜单**：
-  - 支持在 `/etc/stunnel/stunnel.conf` 中添加或覆盖多个 `[service]` 配置块，初始化写入全局配置前会自动备份原配置文件（`stunnel.conf.bak.<时间戳>`）。
-  - 提供运行状态与配置查看、服务启停与实时日志查看、以及保留配置或彻底清理的一键卸载选项。
+  - 支持在 `/etc/stunnel/stunnel.conf` 中添加、覆盖或删除多个 `[service]` 配置块，初始化写入全局配置前会自动备份原配置文件（`stunnel.conf.bak.<时间戳>`）。
+  - 提供运行状态与配置查看、服务启停与实时日志查看、自签名证书信息查看与重签、脚本在线自更新以及保留配置或彻底清理的一键卸载选项。
 
 ## 快速使用
 
@@ -45,9 +45,12 @@ wget -qO install_stunnel.sh https://raw.githubusercontent.com/GogogogoDAI/Stunne
 | --- | --- | --- |
 | `1` | 一键安装并配置 Stunnel (初始化) | 安装依赖、启用系统服务、生成全局配置并引导添加一个或多个转发服务，最后启动并验证监听端口 |
 | `2` | 添加 / 修改转发服务 | 向现有配置追加新的 `[服务名]` 块，或覆盖同名服务并自动重启 `stunnel4` |
-| `3` | 查看运行状态与当前配置 | 输出 `systemctl status stunnel4` 与 `/etc/stunnel/stunnel.conf` 内容 |
-| `4` | 服务控制 | 启动/重启服务、停止服务、或通过 `tail -f` / `journalctl` 查看实时日志 |
-| `5` | 卸载 Stunnel | 停止并禁用 `stunnel4`，可选择是否同步删除 `/etc/stunnel` 配置与证书及 `/var/log/stunnel4` 日志 |
+| `3` | 删除转发服务 | 列出已配置的服务并按序号删除，自动重启或停止 `stunnel4` |
+| `4` | 查看运行状态与当前配置 | 输出 `systemctl status stunnel4` 与 `/etc/stunnel/stunnel.conf` 内容 |
+| `5` | 服务控制 | 启动/重启服务、停止服务、或通过 `tail -f` / `journalctl` 查看实时日志 |
+| `6` | 证书管理 | 查看 `/etc/stunnel/stunnel.pem` 证书主题、SAN 与有效期，并支持一键重签 |
+| `7` | 更新脚本 | 从 GitHub 拉取最新 `install_stunnel.sh` 校验后自动替换并重启脚本 |
+| `8` | 卸载 Stunnel | 停止并禁用 `stunnel4`，可选择是否同步删除 `/etc/stunnel` 配置与证书及 `/var/log/stunnel4` 日志 |
 | `0` | 退出 | 退出脚本 |
 
 ## 相关路径
