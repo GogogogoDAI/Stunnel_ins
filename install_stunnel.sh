@@ -11,6 +11,7 @@ DEFAULT_FILE="/etc/default/stunnel4"
 CERT_FILE="/etc/stunnel/stunnel.pem"
 LOG_DIR="/var/log/stunnel4"
 LOG_FILE="${LOG_DIR}/stunnel.log"
+SCRIPT_URL="https://raw.githubusercontent.com/GogogogoDAI/Stunnel_ins/refs/heads/main/install_stunnel.sh"
 
 # 颜色定义
 RED='\033[0;31m'
@@ -200,7 +201,9 @@ remove_service_block() {
     awk -v target="[$svc_name]" '
         BEGIN { skip = 0 }
         /^[[:space:]]*\[.*\][[:space:]]*$/ {
-            if ($0 == target) {
+            line = $0
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+            if (line == target) {
                 skip = 1
                 next
             } else {
@@ -209,6 +212,13 @@ remove_service_block() {
         }
         skip == 0 { print }
     ' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
+}
+
+list_configured_services() {
+    if [[ ! -f "$CONFIG_FILE" ]]; then
+        return 0
+    fi
+    sed -nE 's/^[[:space:]]*\[([^]]+)\][[:space:]]*$/\1/p' "$CONFIG_FILE"
 }
 
 configure_service_interactive() {
@@ -333,9 +343,33 @@ offer_ufw_allow() {
 }
 
 restart_and_verify() {
+    if [[ ! -f "$CONFIG_FILE" ]] || [[ -z "$(list_configured_services)" ]]; then
+        warn "当前配置中没有任何 [服务] 段，stunnel4 无法启动，请先添加转发服务。"
+        return 1
+    fi
+
+    if grep -qE '^[[:space:]]*options[[:space:]]*=[[:space:]]*NO_TLSv1\.1' "$CONFIG_FILE"; then
+        warn "检测到旧配置中的无效选项 NO_TLSv1.1，正在自动替换为 sslVersionMin = TLSv1.2..."
+        sed -i '/^[[:space:]]*sslVersion[[:space:]]*=/d; /^[[:space:]]*options[[:space:]]*=[[:space:]]*NO_SSLv/d; /^[[:space:]]*options[[:space:]]*=[[:space:]]*NO_TLSv/d' "$CONFIG_FILE"
+        awk '
+            BEGIN { added = 0 }
+            !added && /^[[:space:]]*\[/ {
+                print "sslVersionMin = TLSv1.2"
+                print ""
+                added = 1
+            }
+            { print }
+            END {
+                if (!added) print "sslVersionMin = TLSv1.2"
+            }
+        ' "$CONFIG_FILE" > "${CONFIG_FILE}.tmp" && mv "${CONFIG_FILE}.tmp" "$CONFIG_FILE"
+    fi
+
     info "正在启用并重启 stunnel4 服务..."
     systemctl daemon-reload >/dev/null 2>&1 || true
-    systemctl enable stunnel4 >/dev/null 2>&1 || true
+    if ! systemctl enable stunnel4 >/dev/null 2>&1; then
+        warn "设置开机自启 (systemctl enable stunnel4) 失败，请手动检查。"
+    fi
 
     if systemctl restart stunnel4; then
         sleep 1
@@ -380,6 +414,129 @@ add_service_flow() {
         write_global_config
     fi
     configure_service_interactive && restart_and_verify
+}
+
+delete_service_flow() {
+    local services=()
+    while IFS= read -r svc; do
+        [[ -n "$svc" ]] && services+=("$svc")
+    done < <(list_configured_services)
+
+    if (( ${#services[@]} == 0 )); then
+        warn "当前配置中没有任何可删除的转发服务。"
+        return 0
+    fi
+
+    echo ""
+    echo -e "${CYAN}--- 删除 Stunnel 转发服务 ---${NC}"
+    local i
+    for i in "${!services[@]}"; do
+        echo "  $((i + 1))) ${services[$i]}"
+    done
+    echo "  0) 取消"
+
+    local idx
+    read -r -p "请选择要删除的服务序号 [0-${#services[@]}]: " idx || return 0
+    if [[ "$idx" == "0" ]] || [[ -z "$idx" ]]; then
+        info "已取消删除。"
+        return 0
+    fi
+    if ! [[ "$idx" =~ ^[0-9]+$ ]] || (( idx < 1 || idx > ${#services[@]} )); then
+        warn "无效序号。"
+        return 1
+    fi
+
+    local target_svc="${services[$((idx - 1))]}"
+    local confirm
+    confirm="$(prompt_default "确认删除服务 [${target_svc}]? (y/n)" "n")"
+    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
+        info "已取消删除。"
+        return 0
+    fi
+
+    remove_service_block "$target_svc"
+    success "已删除服务 [${target_svc}]。"
+
+    if [[ -n "$(list_configured_services)" ]]; then
+        restart_and_verify
+    else
+        warn "已无剩余转发服务，正在停止 stunnel4..."
+        systemctl stop stunnel4 2>/dev/null || true
+    fi
+}
+
+cert_manage_flow() {
+    echo ""
+    echo -e "${CYAN}=== TLS 自签名证书管理 (${CERT_FILE}) ===${NC}"
+    if [[ -f "$CERT_FILE" ]]; then
+        openssl x509 -in "$CERT_FILE" -noout -subject -issuer -dates -ext subjectAltName 2>/dev/null || \
+            openssl x509 -in "$CERT_FILE" -noout -subject -issuer -dates 2>/dev/null || \
+            warn "无法解析证书内容。"
+    else
+        warn "尚未生成默认自签名证书 (${CERT_FILE})。"
+    fi
+
+    echo ""
+    local regen
+    regen="$(prompt_default "是否立即重新生成自签名证书并重启服务? (y/n)" "n")"
+    if [[ "$regen" =~ ^[Yy]$ ]]; then
+        setup_directories
+        generate_self_signed_cert
+        if [[ -n "$(list_configured_services)" ]]; then
+            restart_and_verify
+        fi
+    fi
+}
+
+self_update_flow() {
+    local script_path="${BASH_SOURCE[0]}"
+    if command -v readlink >/dev/null 2>&1; then
+        script_path="$(readlink -f "$script_path" 2>/dev/null || echo "$script_path")"
+    fi
+
+    local tmp_file
+    tmp_file="$(mktemp)"
+    info "正在从 GitHub 获取最新脚本..."
+
+    if command -v curl >/dev/null 2>&1; then
+        if ! curl -fsSL "$SCRIPT_URL" -o "$tmp_file"; then
+            rm -f "$tmp_file"
+            error "下载脚本失败，请检查网络连接。"
+            return 1
+        fi
+    elif command -v wget >/dev/null 2>&1; then
+        if ! wget -qO "$tmp_file" "$SCRIPT_URL"; then
+            rm -f "$tmp_file"
+            error "下载脚本失败，请检查网络连接。"
+            return 1
+        fi
+    else
+        rm -f "$tmp_file"
+        error "系统未安装 curl 或 wget，无法在线更新。"
+        return 1
+    fi
+
+    if [[ ! -s "$tmp_file" ]] || ! head -n 1 "$tmp_file" | grep -q '^#!/usr/bin/env bash'; then
+        rm -f "$tmp_file"
+        error "下载内容校验失败，已中止更新。"
+        return 1
+    fi
+
+    if [[ -f "$script_path" ]] && cmp -s "$tmp_file" "$script_path"; then
+        rm -f "$tmp_file"
+        success "当前脚本已是最新版本。"
+        return 0
+    fi
+
+    chmod +x "$tmp_file"
+    if mv "$tmp_file" "$script_path"; then
+        success "脚本已更新，正在重新启动..."
+        exec "$script_path"
+    else
+        rm -f "$tmp_file"
+        error "写入脚本文件失败: ${script_path}"
+        return 1
+    fi
 }
 
 show_status() {
@@ -457,20 +614,26 @@ main_menu() {
         echo -e "${GREEN}=========================================${NC}"
         echo "  1) 一键安装并配置 Stunnel (初始化)"
         echo "  2) 添加 / 修改转发服务"
-        echo "  3) 查看运行状态与当前配置"
-        echo "  4) 服务控制 (重启 / 停止 / 看日志)"
-        echo "  5) 卸载 Stunnel"
+        echo "  3) 删除转发服务"
+        echo "  4) 查看运行状态与当前配置"
+        echo "  5) 服务控制 (重启 / 停止 / 看日志)"
+        echo "  6) 证书管理 (查看 / 重签自签名证书)"
+        echo "  7) 更新脚本 (从 GitHub 拉取最新版)"
+        echo "  8) 卸载 Stunnel"
         echo "  0) 退出"
         echo ""
-        read -r -p "请输入选项 [0-5]: " choice || exit 0
+        read -r -p "请输入选项 [0-8]: " choice || exit 0
         case "$choice" in
             1) full_install_flow ;;
             2) add_service_flow ;;
-            3) show_status ;;
-            4) manage_service_flow ;;
-            5) uninstall_flow ;;
+            3) delete_service_flow ;;
+            4) show_status ;;
+            5) manage_service_flow ;;
+            6) cert_manage_flow ;;
+            7) self_update_flow ;;
+            8) uninstall_flow ;;
             0) exit 0 ;;
-            *) warn "无效输入，请输入 0-5。" ;;
+            *) warn "无效输入，请输入 0-8。" ;;
         esac
     done
 }
