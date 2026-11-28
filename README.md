@@ -9,7 +9,7 @@
   - 自动修改 `/etc/default/stunnel4`，将 `ENABLED` 设为 `1`。
   - 初始化 `/var/log/stunnel4` 与 `/var/run/stunnel4` 目录权限，并在 `/etc/tmpfiles.d/stunnel4.conf` 写入持久化规则以保证重启后目录可用。
   - 若存在 `stunnel4` 系统用户，则以 `setuid = stunnel4` / `setgid = stunnel4` 降权运行。
-- **TLS 安全强化**：全局默认启用 `sslVersion = TLSv1.2`，并禁用 `SSLv2`、`SSLv3`、`TLSv1`、`TLSv1.1`。
+- **TLS 安全强化**：全局默认配置最低协议版本为 `TLSv1.2`（stunnel 5.49+ 使用 `sslVersionMin = TLSv1.2`，兼容 TLS 1.2/1.3；旧版本自动回退至 `NO_TLSv1_1` 等选项）。
 - **支持服务端与客户端两种模式**：
   - **服务端模式（Server）**：监听外部 TLS 连接（默认 `0.0.0.0:443`）并解密转发到本地明文端口（默认 `127.0.0.1:80`）。支持自动生成自签名 ECDSA (P-256) 证书（旧版 OpenSSL 回退 RSA 2048，含 SAN 扩展），也支持指定已有证书与私钥（如 Let's Encrypt）。检测到 `ufw` 处于激活状态时，可交互式放行监听端口。
   - **客户端模式（Client）**：监听本地明文连接（默认 `127.0.0.1:8080`）并通过 TLS 转发至远程 Stunnel 服务端，可选启用系统 CA 证书链校验（`verifyChain`、`CApath`、`checkHost`）。
