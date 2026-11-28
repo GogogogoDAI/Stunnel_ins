@@ -19,13 +19,23 @@
 
 ## 快速使用
 
-1. 将 `install_stunnel.sh` 上传至目标 Debian/Ubuntu 服务器。
-2. 赋予执行权限并以 `root` 权限运行：
+脚本地址：`https://raw.githubusercontent.com/GogogogoDAI/Stunnel_ins/refs/heads/main/install_stunnel.sh`
+
+在目标 Debian / Ubuntu 服务器上下载并运行（推荐保留脚本以便后续使用管理菜单）：
+
+**使用 `curl`：**
 
 ```bash
-chmod +x install_stunnel.sh
-sudo ./install_stunnel.sh
+curl -fsSL https://raw.githubusercontent.com/GogogogoDAI/Stunnel_ins/refs/heads/main/install_stunnel.sh -o install_stunnel.sh && chmod +x install_stunnel.sh && sudo ./install_stunnel.sh
 ```
+
+**或使用 `wget`：**
+
+```bash
+wget -qO install_stunnel.sh https://raw.githubusercontent.com/GogogogoDAI/Stunnel_ins/refs/heads/main/install_stunnel.sh && chmod +x install_stunnel.sh && sudo ./install_stunnel.sh
+```
+
+> 提示：由于脚本需要交互式输入，请勿直接通过 `curl ... | bash` 管道运行；下载后执行 `./install_stunnel.sh` 即可正常交互，后续也可直接再次运行进行服务管理。
 
 ## 交互菜单说明
 
